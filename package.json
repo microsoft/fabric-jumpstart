@@ -2,7 +2,7 @@
   "name": "fabric-jumpstart",
   "devDependencies": {
     "@jest/globals": "^30.2.0",
-    "@mermaid-js/mermaid-cli": "^11.12.0",
+    "@mermaid-js/mermaid-cli": "^12.2.0",
     "@types/jest": "^30.0.0",
     "@types/js-yaml": "^4.0.9",
     "@types/jsdom": "^28.0.0",

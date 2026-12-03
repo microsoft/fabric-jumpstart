@@ -22,5 +22,10 @@
     "fail-on-untracked-files": "tsx tools/scripts/fail-on-untracked-files.ts",
     "render-diagrams": "tsx tools/render-diagrams.ts"
   },
-  "type": "module"
+  "type": "module",
+  "overrides": {
+    "nx@22.6.5": {
+      "axios": "1.18.1"
+    }
+  }
 }

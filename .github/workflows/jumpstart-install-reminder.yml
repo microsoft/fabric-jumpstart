@@ -1,0 +1,131 @@
+name: Jumpstart Install Reminder
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+# Use the target event so fork PRs can receive the reminder comment.
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      REPO: ${{ github.repository }}
+      MANIFEST_DIRS: >-
+        src/fabric_jumpstart/fabric_jumpstart/jumpstarts/core/
+        src/fabric_jumpstart/fabric_jumpstart/jumpstarts/community/
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Only run trusted code from the base repository, never code from the PR.
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+
+      - name: Install PyYAML
+        run: pip install --quiet pyyaml
+
+      - name: Find net-new jumpstart manifests
+        id: detect
+        run: |
+          set -euo pipefail
+          # List files ADDED by this PR (status == "added") under the manifest dirs.
+          mapfile -t added < <(
+            gh api "repos/${REPO}/pulls/${PR_NUMBER}/files" --paginate \
+              --jq '.[] | select(.status == "added") | .filename'
+          )
+
+          manifests=()
+          for f in "${added[@]:-}"; do
+            [[ "$f" == *.yml || "$f" == *.yaml ]] || continue
+            for d in $MANIFEST_DIRS; do
+              if [[ "$f" == "$d"* ]]; then
+                manifests+=("$f")
+                break
+              fi
+            done
+          done
+
+          count=${#manifests[@]}
+          echo "Found ${count} net-new manifest(s): ${manifests[*]:-<none>}"
+          echo "count=${count}" >> "$GITHUB_OUTPUT"
+          # Act only when exactly one net-new manifest is added.
+          if [[ "$count" -eq 1 ]]; then
+            echo "manifest=${manifests[0]}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fetch PR manifest
+        if: steps.detect.outputs.count == '1'
+        env:
+          MANIFEST: ${{ steps.detect.outputs.manifest }}
+        run: |
+          set -euo pipefail
+
+          valid_manifest=false
+          for d in $MANIFEST_DIRS; do
+            if [[ "$MANIFEST" == "$d"* ]]; then
+              filename=${MANIFEST#"$d"}
+              if [[ "$filename" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$ ]]; then
+                valid_manifest=true
+                manifest_dir="$d"
+                break
+              fi
+            fi
+          done
+          if [[ "$valid_manifest" != true ]]; then
+            echo "Unexpected jumpstart manifest path: $MANIFEST" >&2
+            exit 1
+          fi
+
+          encoded_path=$(python -c 'from urllib.parse import quote; import sys; print(quote(sys.argv[1], safe="/"))' "$MANIFEST")
+          manifest_root="$RUNNER_TEMP/pr-manifests"
+          mkdir -p "$manifest_root/$manifest_dir"
+          gh api --method GET "repos/${REPO}/contents/${encoded_path}" \
+            -f "ref=${PR_HEAD_SHA}" --jq .content \
+            | base64 --decode > "$manifest_root/$MANIFEST"
+
+      - name: Render reminder comment
+        if: steps.detect.outputs.count == '1'
+        env:
+          MANIFEST: ${{ steps.detect.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          (
+            cd "$RUNNER_TEMP/pr-manifests"
+            python "$GITHUB_WORKSPACE/tools/pr_jumpstart_reminder.py" "$MANIFEST"
+          ) > comment.md
+          cat comment.md
+
+      - name: Post or update sticky comment
+        if: steps.detect.outputs.count == '1'
+        run: |
+          set -euo pipefail
+          marker='<!-- jumpstart-install-reminder -->'
+          # Only update the sticky comment created by this workflow's bot account.
+          existing_id=$(
+            gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate \
+              --jq "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"${marker}\")))] | .[0].id // empty"
+          )
+          if [[ -n "$existing_id" ]]; then
+            echo "Updating existing comment ${existing_id}"
+            gh api --method PATCH "repos/${REPO}/issues/comments/${existing_id}" \
+              -F body=@comment.md > /dev/null
+          else
+            echo "Creating new comment"
+            gh api --method POST "repos/${REPO}/issues/${PR_NUMBER}/comments" \
+              -F body=@comment.md > /dev/null
+          fi

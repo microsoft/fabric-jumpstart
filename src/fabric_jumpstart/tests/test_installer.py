@@ -1,8 +1,40 @@
-"""Tests for repo_ref override in JumpstartInstaller."""
+"""Tests for repository refs and workspace preparation in JumpstartInstaller."""
 
-from unittest.mock import patch, MagicMock
+import subprocess
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
 from fabric_jumpstart.installer import JumpstartInstaller
-from fabric_jumpstart.utils import update_docs_uri_with_ref
+from fabric_jumpstart.utils import clone_repository, update_docs_uri_with_ref
+
+
+def test_clone_repository_uses_qualified_tag_over_same_named_branch(tmp_path: Path):
+    source = tmp_path / "source"
+    source.mkdir()
+
+    def git(*args: str, cwd: Path = source) -> str:
+        return subprocess.check_output(
+            [
+                "git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false", *args,
+            ],
+            cwd=cwd,
+            text=True,
+        ).strip()
+
+    git("init", "--initial-branch=main")
+    git("commit", "--allow-empty", "-m", "Tagged release")
+    tagged_commit = git("rev-parse", "HEAD")
+    git("tag", "-a", "v1.0.1", "-m", "Release")
+    git("checkout", "-b", "v1.0.1")
+    git("commit", "--allow-empty", "-m", "Branch advances")
+
+    dest = tmp_path / "clone"
+    dest.mkdir()
+    with patch("fabric_jumpstart.utils.create_working_directory", return_value=dest):
+        clone_repository(str(source), ref="refs/tags/v1.0.1")
+
+    assert git("rev-parse", "HEAD", cwd=dest) == tagged_commit
 
 
 def _make_config(**overrides):

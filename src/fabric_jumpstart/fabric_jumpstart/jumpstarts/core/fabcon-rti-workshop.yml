@@ -14,7 +14,7 @@ scenario_tags:
 type: Tutorial
 source:
   repo_url: https://github.com/ecotte/fabric-rti-iq-workshops.git
-  repo_ref: v0.1.1
+  repo_ref: v0.1.2
   workspace_path: fabcon25-workshop/
 items_in_scope: 
   - Notebook

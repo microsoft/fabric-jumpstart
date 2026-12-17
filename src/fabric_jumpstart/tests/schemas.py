@@ -13,6 +13,7 @@ from fabric_jumpstart.constants import (
     VALID_WORKLOAD_TAGS,
     _validate_tags,
 )
+from fabric_jumpstart.utils import validate_folder_name
 
 
 class JumpstartSource(BaseModel):
@@ -48,6 +49,7 @@ class Jumpstart(BaseModel):
 
     id: int
     logical_id: str
+    folder_name: str | None = None
     name: str
     description: str
     date_added: str
@@ -86,6 +88,11 @@ class Jumpstart(BaseModel):
         if not slug_re.match(value):
             raise ValueError("logical_id must be lowercase alphanumeric with dashes")
         return value
+
+    @field_validator("folder_name")
+    @classmethod
+    def validate_deployment_folder(cls, value: str | None):
+        return validate_folder_name(value) if value is not None else None
 
     @field_validator("description")
     @classmethod

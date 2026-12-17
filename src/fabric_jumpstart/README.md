@@ -43,6 +43,7 @@ Notes
 - `workspace_id` is optional when you run in a Fabric notebook; it auto-detects the current workspace. Specify to deploy to another target workspace.
 - `install()` accepts extras like `item_prefix` and `unattended=True` if you prefer console logs over HTML output.
 - Jumpstarts that include file upload configuration will automatically upload small data files to a Lakehouse's Files area after deployment — no extra arguments needed.
+- Items deploy into the `folder_name` specified in the Jumpstart YAML, or the logical ID if it is omitted. Pass `folder_name="My Folder"` to `install()` to override it. The value must be a non-empty single folder name, not a path, and must not contain `<>:"/\|?*` or control characters or end in a space or period.
 
 ## Handling Name Conflicts
 
@@ -95,6 +96,7 @@ jumpstart._install_from_github(
     workspace_path="my-jumpstart/",              # defaults to "{logical_id}/"
     name="My Jumpstart",                         # display name (defaults to logical_id)
     workspace_id="<guid>",                       # target workspace (auto-detected in Fabric)
+    folder_name="My Folder",                     # deployment folder (defaults to logical_id)
     files_source_path="my-jumpstart/data/",      # upload binary/data files after deploy
     files_destination_lakehouse="MyLakehouse",   # target Lakehouse for file upload
     files_destination_path="raw/",               # destination path in Lakehouse Files

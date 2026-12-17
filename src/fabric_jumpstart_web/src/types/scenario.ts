@@ -33,6 +33,7 @@ export class ScenarioSource {
 export class ScenarioYml {
   id: number = 0;
   logical_id: string = '';
+  folder_name: string | undefined = undefined;
   name: string = '';
   description: string = '';
   date_added: string = '';

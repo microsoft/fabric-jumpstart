@@ -128,7 +128,8 @@ class ConflictUI:
         conflicts: List[str],
         instance_name: str,
         jumpstart_name: str,
-        workspace_id: Optional[str]
+        workspace_id: Optional[str],
+        folder_name: str | None = None,
     ) -> str:
         """Render HTML for conflict resolution options.
         
@@ -137,6 +138,7 @@ class ConflictUI:
             instance_name: Name of jumpstart instance (e.g., "jumpstart")
             jumpstart_name: Logical ID of jumpstart
             workspace_id: Target workspace ID
+            folder_name: Explicit deployment folder name, if supplied
             
         Returns:
             HTML string with conflict UI
@@ -146,9 +148,10 @@ class ConflictUI:
         )
         
         ws_arg = f', workspace_id="{workspace_id}"' if workspace_id else ''
-        update_existing_snippet = f"{instance_name}.install(\"{jumpstart_name}\"{ws_arg}, update_existing=True)"
-        autoprefix_snippet = f"{instance_name}.install(\"{jumpstart_name}\"{ws_arg}, auto_prefix_on_conflict=True)"
-        custom_prefix_snippet = f"{instance_name}.install(\"{jumpstart_name}\"{ws_arg}, item_prefix=\"<your_prefix>\")"
+        folder_arg = f', folder_name={folder_name!r}' if folder_name is not None else ''
+        update_existing_snippet = f"{instance_name}.install(\"{jumpstart_name}\"{ws_arg}{folder_arg}, update_existing=True)"
+        autoprefix_snippet = f"{instance_name}.install(\"{jumpstart_name}\"{ws_arg}{folder_arg}, auto_prefix_on_conflict=True)"
+        custom_prefix_snippet = f"{instance_name}.install(\"{jumpstart_name}\"{ws_arg}{folder_arg}, item_prefix=\"<your_prefix>\")"
         
         # Generate code snippets
         snippet1 = render_copyable_code(update_existing_snippet)

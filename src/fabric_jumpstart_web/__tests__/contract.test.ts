@@ -35,6 +35,14 @@ describe('Scenario YAML contract', () => {
     expect(scenarios.length).toBeGreaterThan(0);
   });
 
+  it('accepts the optional folder_name field in the YAML contract', () => {
+    const data = { ...scenarios[0].data, folder_name: 'My Folder' };
+    const unknown = Object.keys(data).filter(
+      (field) => !ScenarioYml.allowedFields().has(field)
+    );
+    expect(unknown).toEqual([]);
+  });
+
   const requiredBaseFields = [
     'id',
     'logical_id',

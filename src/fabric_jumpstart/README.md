@@ -105,6 +105,8 @@ jumpstart._install_from_github(
 
 Once the jumpstart installs successfully, add a YAML file to `fabric_jumpstart/jumpstarts/` and switch to the standard `jumpstart.install()` flow.
 
+Use a fully qualified tag such as `refs/tags/v1.0.0` in `repo_ref` to pin the release tag even if a branch has the same name.
+
 ## Contributing
 
 See the [root contributing guide](../../CONTRIBUTING.md) for shared guidelines (commit conventions, issue workflow, PR process), then follow the [Python library contributing guide](CONTRIBUTING.md) for development setup, quality checks, and the new jumpstart workflow.

@@ -454,28 +454,38 @@ def clone_repository(
     
     Args:
         repository_url: URL of the git repository
-        ref: Git reference (branch, tag, or commit hash). Defaults to 'main'
+        ref: Branch, tag, or qualified tag (refs/tags/<name>). Defaults to 'main'
         temp_dir_prefix: Prefix for the temporary directory name
     
     Returns:
         Path to cloned repository
     
     Raises:
-        RuntimeError: If git clone fails
+        RuntimeError: If the repository cannot be cloned or checked out
     """
     git_ref = ref or "main"
     
     dest_dir = create_working_directory(temp_dir_prefix)
     
     try:
-        # Clone with specific reference using --branch
-        # Git's --branch works with branches, tags, and commit hashes
-        subprocess.run(
-            ["git", "clone", "--branch", git_ref, "--single-branch", repository_url, dest_dir],
-            check=True,
-            capture_output=True,
-            text=True
-        )
+        if git_ref.startswith("refs/tags/"):
+            # Fetch the exact tag so a branch with the same name cannot take precedence.
+            for args in (
+                ["init"],
+                ["remote", "add", "origin", "--", repository_url],
+                ["fetch", "--no-tags", "origin", git_ref],
+                ["checkout", "--detach", "FETCH_HEAD"],
+            ):
+                subprocess.run(
+                    ["git", *args], cwd=dest_dir, check=True, capture_output=True, text=True
+                )
+        else:
+            subprocess.run(
+                ["git", "clone", "--branch", git_ref, "--single-branch", repository_url, dest_dir],
+                check=True,
+                capture_output=True,
+                text=True
+            )
         return dest_dir
     
     except subprocess.CalledProcessError as e:

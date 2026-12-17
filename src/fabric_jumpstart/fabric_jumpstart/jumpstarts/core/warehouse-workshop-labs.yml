@@ -15,8 +15,8 @@ scenario_tags:
 type: Tutorial
 source:
   repo_url: https://github.com/microsoft/fabric-warehouse-training-lab.git
-  workspace_path: fabric-warehouse-training-lab/
-  repo_ref: v1.0.1
+  workspace_path: /
+  repo_ref: refs/tags/v1.0.1
 items_in_scope:
 - Lakehouse
 - Warehouse

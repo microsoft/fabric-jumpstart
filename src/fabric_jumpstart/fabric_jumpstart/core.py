@@ -177,6 +177,8 @@ class jumpstart:
             name: Logical id of the jumpstart from registry
             workspace_id: Target workspace GUID (optional)
             **kwargs: Additional options (overrides registry defaults)
+                - folder_name: Deployment folder name; overrides the YAML value.
+                  Defaults to the logical ID when neither is specified.
                 - unattended: If True, suppresses live HTML output and prints to console instead
                 - item_prefix: Custom prefix for created items, set as None for no prefix
                 - update_existing: If True, conflicting items will be updated
@@ -305,7 +307,8 @@ class jumpstart:
                         remaining_conflicts,
                         instance_name,
                         logical_id,
-                        installer.workspace_id
+                        installer.workspace_id,
+                        folder_name=installer.options.get('folder_name'),
                     )
                     
                     if unattended:
@@ -525,7 +528,7 @@ class jumpstart:
                           a Fabric runtime).
             **kwargs: Additional options forwarded to the installer
                 (unattended, item_prefix, update_existing, auto_prefix_on_conflict,
-                debug, repo_ref override, etc.).
+                folder_name, debug, repo_ref override, etc.).
         """
         effective_workspace_path = workspace_path if workspace_path is not None else f"{logical_id}/"
 

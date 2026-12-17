@@ -1,7 +1,15 @@
 """Tests for repo_ref override in JumpstartInstaller."""
 
-from unittest.mock import patch, MagicMock
+import html
+import inspect
+from unittest.mock import MagicMock, patch
+
+import pytest
+import yaml
+from fabric_cicd import FabricWorkspace
+
 from fabric_jumpstart.installer import JumpstartInstaller
+from fabric_jumpstart.registry import JumpstartRegistry
 from fabric_jumpstart.utils import update_docs_uri_with_ref
 
 
@@ -168,3 +176,144 @@ def test_collect_planned_items_without_scope_includes_every_item_type(tmp_path):
     assert wm.collect_planned_items() == [
         "lh.Lakehouse", "model.SemanticModel", "nb.Notebook", "run.DataPipeline"
     ]
+
+
+@pytest.mark.parametrize(
+    ("config_folder", "override", "expected"),
+    [(None, None, "test-jumpstart"), ("From YAML", None, "From YAML"),
+     ("From YAML", "From install", "From install")],
+)
+def test_prepare_workspace_uses_configured_folder(tmp_path, config_folder, override, expected):
+    workspace = tmp_path / "demo"
+    item = workspace / "Sample.Notebook"
+    item.mkdir(parents=True)
+    (item / ".platform").write_text("{}", encoding="utf-8")
+    (item / "notebook-content.py").write_text("sample", encoding="utf-8")
+    config = _make_config()
+    if config_folder is not None:
+        config["folder_name"] = config_folder
+    options = {"folder_name": override} if override is not None else {}
+    installer = JumpstartInstaller(config, "ws", "js", **options)
+
+    with patch("fabric_jumpstart.installer.clone_repository", return_value=tmp_path):
+        assert installer.prepare_workspace() == workspace
+
+    assert (workspace / expected / "Sample.Notebook" / "notebook-content.py").is_file()
+    manager = installer.initialize_workspace_manager()
+    assert manager.repository_directory == workspace
+    assert manager.collect_planned_items() == ["Sample.Notebook"]
+    fabric_workspace = FabricWorkspace.__new__(FabricWorkspace)
+    fabric_workspace.repository_directory = workspace
+    fabric_workspace._refresh_repository_folders()
+    assert f"/{expected}" in fabric_workspace.repository_folders
+
+
+def test_prepare_workspace_renames_existing_logical_id_folder(tmp_path):
+    workspace = tmp_path / "demo"
+    (workspace / "test-jumpstart" / "Sample.Notebook").mkdir(parents=True)
+    (workspace / "shared-data-stores" / "Shared.Lakehouse").mkdir(parents=True)
+    installer = JumpstartInstaller(_make_config(), "ws", "js", folder_name="Custom")
+
+    with patch("fabric_jumpstart.installer.clone_repository", return_value=tmp_path):
+        installer.prepare_workspace()
+
+    assert (workspace / "Custom" / "Sample.Notebook").is_dir()
+    assert (workspace / "shared-data-stores" / "Shared.Lakehouse").is_dir()
+    assert not (workspace / "test-jumpstart").exists()
+
+
+def test_folder_name_loaded_from_yaml_controls_deployment(tmp_path):
+    registry_dir = tmp_path / "registry" / "core"
+    registry_dir.mkdir(parents=True)
+    config = _make_config(folder_name="YAML Folder")
+    (registry_dir / "test-jumpstart.yml").write_text(
+        yaml.safe_dump(config), encoding="utf-8"
+    )
+    loaded_config = JumpstartRegistry(registry_dir.parent).load()[0]
+    workspace = tmp_path / "repo" / "demo"
+    (workspace / "Sample.Notebook").mkdir(parents=True)
+    installer = JumpstartInstaller(loaded_config, "ws", "js")
+
+    with patch("fabric_jumpstart.installer.clone_repository", return_value=workspace.parent):
+        installer.prepare_workspace()
+
+    assert (workspace / "YAML Folder" / "Sample.Notebook").is_dir()
+
+
+def test_prepare_workspace_rejects_existing_destination(tmp_path):
+    workspace = tmp_path / "demo"
+    (workspace / "test-jumpstart").mkdir(parents=True)
+    (workspace / "Custom").mkdir()
+    installer = JumpstartInstaller(_make_config(), "ws", "js", folder_name="Custom")
+
+    with (
+        patch("fabric_jumpstart.installer.clone_repository", return_value=tmp_path),
+        pytest.raises(ValueError, match="destination already exists"),
+    ):
+        installer.prepare_workspace()
+
+    assert (workspace / "test-jumpstart").is_dir()
+    assert (workspace / "Custom").is_dir()
+
+
+@pytest.mark.parametrize("folder", ["", " ", ".", "..", "../other", "a/b", r"a\b", "C:foo", "a\x00b"])
+def test_invalid_folder_name_rejected_before_clone(folder):
+    with (
+        patch("fabric_jumpstart.installer.clone_repository") as clone,
+        pytest.raises(ValueError, match="folder_name"),
+    ):
+        JumpstartInstaller(_make_config(), "ws", "js", folder_name=folder)
+    clone.assert_not_called()
+
+
+def test_renamed_folder_preserves_lakehouse_upload_source(tmp_path):
+    workspace = tmp_path / "demo"
+    source = workspace / "test-jumpstart" / "data"
+    source.mkdir(parents=True)
+    (source / "input.csv").write_text("example", encoding="utf-8")
+    config = _make_config()
+    config["source"].update(
+        files_source_path="demo/test-jumpstart/data",
+        files_destination_lakehouse="Lake",
+    )
+    installer = JumpstartInstaller(config, "ws", "js", folder_name="Custom")
+    with patch("fabric_jumpstart.installer.clone_repository", return_value=tmp_path):
+        installer.prepare_workspace()
+    with (
+        patch("fabric_cicd._parameter._utils._extract_item_attribute", return_value="lake-id"),
+        patch("fabric_jumpstart.installer.upload_files_to_lakehouse", return_value=1) as upload,
+    ):
+        assert installer.upload_files(MagicMock(), None) == 1
+    assert upload.call_args.kwargs["source_path"] == workspace / "Custom" / "data"
+    assert upload.call_args.kwargs["source_path"].is_dir()
+
+
+@patch("fabric_jumpstart.core.jumpstart._install_with_config")
+def test_install_forwards_folder_override(mock_install):
+    from fabric_jumpstart.core import jumpstart
+
+    assert "folder_name" not in inspect.signature(jumpstart.install).parameters
+    instance = jumpstart()
+    with patch.object(instance, "_get_jumpstart_by_logical_id", return_value=_make_config()):
+        instance.install("test-jumpstart", folder_name="Custom")
+    assert mock_install.call_args.kwargs["folder_name"] == "Custom"
+
+
+@patch("fabric_jumpstart.core.jumpstart._install_with_config")
+def test_install_from_github_forwards_folder_override(mock_install):
+    from fabric_jumpstart.core import jumpstart
+
+    jumpstart()._install_from_github(
+        logical_id="my-jumpstart", repo_url="https://github.com/example/repo",
+        folder_name="Custom",
+    )
+    assert mock_install.call_args.kwargs["folder_name"] == "Custom"
+
+
+def test_conflict_retry_preserves_folder_override():
+    from fabric_jumpstart.ui.conflict_resolver import ConflictUI
+
+    rendered = html.unescape(ConflictUI.render_conflict_html(
+        ["Sample.Notebook"], "js", "test-jumpstart", "ws", folder_name="Custom"
+    ))
+    assert rendered.count("folder_name='Custom'") >= 3

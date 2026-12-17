@@ -79,6 +79,7 @@ uv run pytest tests/test_registry.py  # Registry validation (required for new ju
    - Required fields (_start by copying and editing an existing YAML file_):
      - `id`: Unique positive integer (check existing IDs to avoid conflicts)
      - `logical_id`: Lowercase kebab-case identifier (e.g., `spark-monitoring`)
+     - `folder_name` _(optional)_: Single deployment folder name. Defaults to `logical_id`; an install-time `folder_name` overrides it. This does not change `source.workspace_path`.
      - `name`: Display name
      - `description`: Max 250 characters, cannot start with the jumpstart name
      - `date_added`: MM/DD/YYYY format

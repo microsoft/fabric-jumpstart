@@ -216,6 +216,25 @@ class TestRegistryValidation:
         result = validate_jumpstart_config(invalid_config)
         assert result is None
 
+    def test_folder_name_schema_accepts_single_name_and_rejects_path(self):
+        config = {
+            "id": 999,
+            "logical_id": "test-jumpstart",
+            "folder_name": "My Folder",
+            "name": "Test Jumpstart",
+            "description": "A test jumpstart",
+            "date_added": "01/01/2025",
+            "workload_tags": ["Data Engineering"],
+            "scenario_tags": ["Streaming"],
+            "source": {"workspace_path": "/src"},
+            "entry_point": "Example.Notebook",
+            "owner_email": "owner@example.com",
+        }
+        assert Jumpstart.model_validate(config).folder_name == "My Folder"
+        config["folder_name"] = "../other"
+        with pytest.raises(ValidationError, match="folder_name"):
+            Jumpstart.model_validate(config)
+
     def test_core_flag_based_on_folder(self):
         """Verify core flag is set correctly based on folder location."""
         registry_data = load_registry_data()

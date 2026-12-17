@@ -2,6 +2,7 @@ import base64
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -11,6 +12,20 @@ from typing import Optional
 import requests
 
 logger = logging.getLogger(__name__)
+
+
+def validate_folder_name(folder_name: str) -> str:
+    """Validate a single portable deployment folder name."""
+    if (
+        not isinstance(folder_name, str)
+        or not folder_name.strip()
+        or folder_name in {".", ".."}
+        or folder_name.endswith((" ", "."))
+        or re.search(r'[<>:"/\\|?*\x00-\x1f]', folder_name)
+    ):
+        raise ValueError("folder_name must be a non-empty single folder name")
+    return folder_name
+
 
 # Environment variable for overriding the token credential type.
 # Supported values: AzureCliCredential, DefaultAzureCredential,

@@ -13,8 +13,9 @@ from .utils import (
     _is_fabric_runtime,
     clone_files_to_temp_directory,
     clone_repository,
-    upload_files_to_lakehouse,    
     update_docs_uri_with_ref,
+    upload_files_to_lakehouse,
+    validate_folder_name,
 )
 from .workspace_manager import WorkspaceManager
 
@@ -51,12 +52,20 @@ class JumpstartInstaller:
         self.unattended = options.get('unattended', False)
         self.debug_logs = bool(options.get('debug', False))
         self.repo_ref_override = options.get('repo_ref')
+        logical_id = validate_folder_name(config.get('logical_id', ''))
+        folder_name = options.get('folder_name')
+        if folder_name is None:
+            folder_name = config.get('folder_name')
+        if folder_name is None:
+            folder_name = logical_id
+        self.folder_name = validate_folder_name(folder_name)
         
         # State tracking
         self.log_buffer: List[Dict] = []
         self.working_repo_path: Optional[Path] = None
         self.temp_workspace_path: Optional[Path] = None
         self.repository_directory: Optional[Path] = None
+        self._moved_paths: list[tuple[Path, Path]] = []
         self.workspace_manager: Optional[WorkspaceManager] = None
         self.had_conflicts = False
         self.resolved_prefix: Optional[str] = None
@@ -139,18 +148,28 @@ class JumpstartInstaller:
         # repo root rather than creating an artificial folder named after workspace_path.
         self.temp_workspace_path = candidate if candidate.exists() else self.working_repo_path
 
-        # Ensure a logical_id subfolder exists within temp_workspace_path so that
-        # fabric_cicd deploys items into a named Fabric workspace folder.
+        # Preserve an existing logical_id folder's contents and sibling folders.
         logical_id_folder = self.temp_workspace_path / logical_id
-        if not logical_id_folder.exists():
+        deployment_folder = self.temp_workspace_path / self.folder_name
+        if self.folder_name != logical_id and logical_id_folder.exists():
+            if deployment_folder.exists():
+                raise ValueError(
+                    f"Cannot rename source folder '{logical_id}' to '{self.folder_name}': "
+                    "the destination already exists"
+                )
+            logical_id_folder.rename(deployment_folder)
+            self._moved_paths.append((logical_id_folder, deployment_folder))
+        elif not deployment_folder.exists():
             logger.info(
-                f"No '{logical_id}' folder found in workspace root; "
+                f"No '{self.folder_name}' folder found in workspace root; "
                 f"creating it and moving Fabric items inside."
             )
-            logical_id_folder.mkdir(parents=True, exist_ok=True)
+            deployment_folder.mkdir(parents=True, exist_ok=True)
             for item in list(self.temp_workspace_path.iterdir()):
-                if item.is_dir() and item != logical_id_folder:
-                    item.rename(logical_id_folder / item.name)
+                if item.is_dir() and item != deployment_folder:
+                    destination = deployment_folder / item.name
+                    item.rename(destination)
+                    self._moved_paths.append((item, destination))
 
         self.repository_directory = self.temp_workspace_path
         logger.info(f"Workspace path {self.temp_workspace_path}")
@@ -336,6 +355,13 @@ class JumpstartInstaller:
         if self.working_repo_path is None:
             raise RuntimeError("working_repo_path must be set before uploading files")
         local_source = self.working_repo_path / files_source.lstrip("/\\")
+        for original, destination in self._moved_paths:
+            try:
+                relative_source = local_source.relative_to(original)
+            except ValueError:
+                continue
+            local_source = destination / relative_source
+            break
 
         # Apply prefix to lakehouse name if applicable
         lakehouse_name = dest_lakehouse
